@@ -411,11 +411,17 @@ async function inspectRequestWithSuraksha(req) {
     clearTimeout(timer);
   }
 
-  let result;
-  try {
-    result = JSON.parse(responseBody);
-  } catch {
-    throw new Error(`Invalid JSON response from Suraksha AI (HTTP ${inspectionRes.status})`);
+  let result = null;
+  if (responseBody) {
+    try {
+      result = JSON.parse(responseBody);
+    } catch {
+      if (inspectionRes.status !== 403) {
+        throw new Error(`Invalid JSON response from Suraksha AI (HTTP ${inspectionRes.status})`);
+      }
+    }
+  } else if (inspectionRes.status !== 403) {
+    throw new Error(`Empty response from Suraksha AI (HTTP ${inspectionRes.status})`);
   }
 
   const decision = result?.data;
