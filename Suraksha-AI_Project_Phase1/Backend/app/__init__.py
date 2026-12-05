@@ -206,6 +206,18 @@ def init_db(app):
 
             # Import models after initializing SQLAlchemy.
             from app.models import User, Settings
+            from sqlalchemy import inspect, text
+
+            # Ensure legacy SQLite databases have newer columns like dynamic_rules
+            inspector = inspect(db.engine)
+            if inspector.has_table("settings"):
+                cols = [c["name"] for c in inspector.get_columns("settings")]
+                if "dynamic_rules" not in cols:
+                    db.session.execute(
+                        text("ALTER TABLE settings ADD COLUMN dynamic_rules TEXT")
+                    )
+                    db.session.commit()
+                    app_logger.info("Added missing 'dynamic_rules' column to settings table.")
 
             # Initialize default application settings.
             if not Settings.query.first():
