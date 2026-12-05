@@ -544,10 +544,22 @@ app.use('/api', async (req, res, next) => {
 });
 
 // ============================================================
-// 7. ROOT STATUS PAGE
+// 7. TARGET WEB APPLICATION UI & STATIC ASSETS
 // ============================================================
 
 app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
+
+app.get('/style.css', (req, res) => {
+  res.sendFile(path.join(__dirname, 'style.css'));
+});
+
+app.get('/app.js', (req, res) => {
+  res.sendFile(path.join(__dirname, 'app.js'));
+});
+
+app.get('/status', (req, res) => {
   res.send(`
     <!DOCTYPE html>
     <html lang="en">
@@ -582,7 +594,7 @@ app.get('/', (req, res) => {
         <p>Express port: ${PORT}</p>
         <p>Database: SQLite</p>
         <p>Suraksha AI: Request inspection enabled for applicable API routes</p>
-        <p>Frontend: <a href="http://localhost:3000">Open New1</a></p>
+        <p>Frontend: <a href="/">Open New1</a></p>
       </div>
     </body>
     </html>

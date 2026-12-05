@@ -2,7 +2,7 @@
 // APEXCORE ENTERPRISE CLOUD PLATFORM - CLIENT CONTROLLER
 // ==========================================================================
 
-const API_BASE_URL = window.location.port === '3000' ? '/api' : 'http://127.0.0.1:3001/api';
+const API_BASE_URL = '/api';
 
 let authToken = localStorage.getItem('apex_token') || localStorage.getItem('enterprise_token') || null;
 let currentUser = JSON.parse(localStorage.getItem('apex_user') || localStorage.getItem('enterprise_user') || 'null');
