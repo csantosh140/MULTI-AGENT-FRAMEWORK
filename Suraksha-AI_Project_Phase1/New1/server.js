@@ -17,7 +17,7 @@ const JWT_SECRET =
 
 const SURAKSHA_URL =
   process.env.SURAKSHA_URL || 'http://127.0.0.1:5000';
-const SURAKSHA_TIMEOUT_MS = 2500;
+const SURAKSHA_TIMEOUT_MS = Number(process.env.SURAKSHA_TIMEOUT_MS || 15000);
 
 let totalRequests = 0;
 const startTime = new Date();
