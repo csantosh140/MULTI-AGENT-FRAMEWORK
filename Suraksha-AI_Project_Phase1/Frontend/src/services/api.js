@@ -1,8 +1,11 @@
 import axios from 'axios';
 
 const hostname = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
-const API_BASE_URL = `http://${hostname}:5000/api`;
-
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD
+    ? 'https://multi-agent-framework.onrender.com/api'
+    : `http://${hostname}:5000/api`);
 
 // Create a pre-configured Axios instance
 const apiClient = axios.create({

@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import sqlite3 from 'sqlite3';
 import path from 'path';
 import http from 'http';
+import https from 'https';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -339,10 +340,9 @@ function inspectRequestWithSuraksha(req) {
       return reject(new Error('Invalid SURAKSHA_URL'));
     }
 
-    // This local integration currently uses the Flask HTTP service.
-    if (inspectionUrl.protocol !== 'http:') {
+    if (inspectionUrl.protocol !== 'http:' && inspectionUrl.protocol !== 'https:') {
       return reject(
-        new Error('SURAKSHA_URL must use HTTP for this local setup')
+        new Error('SURAKSHA_URL must use HTTP or HTTPS')
       );
     }
 
@@ -393,9 +393,10 @@ function inspectRequestWithSuraksha(req) {
       user_agent: req.headers['user-agent'] || ''
     });
 
+    const isHttps = inspectionUrl.protocol === 'https:';
     const options = {
       hostname: inspectionUrl.hostname,
-      port: inspectionUrl.port || 80,
+      port: inspectionUrl.port || (isHttps ? 443 : 80),
       path: inspectionUrl.pathname,
       method: 'POST',
       headers: {
@@ -405,7 +406,8 @@ function inspectRequestWithSuraksha(req) {
       timeout: SURAKSHA_TIMEOUT_MS
     };
 
-    const inspectionReq = http.request(options, inspectionRes => {
+    const transport = isHttps ? https : http;
+    const inspectionReq = transport.request(options, inspectionRes => {
       let responseBody = '';
 
       inspectionRes.setEncoding('utf8');
