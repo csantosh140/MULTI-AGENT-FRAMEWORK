@@ -801,3 +801,26 @@
 [2026-11-16 20:39:27,758] INFO in __init__: Suraksha-AI Flask application started in DEBUG mode.
 [2026-11-16 20:39:28,985] INFO in __init__: Application logging pipeline initialized successfully.
 [2026-11-16 20:39:32,018] INFO in __init__: Executing database schema upgrades via Flask-Migrate...
+[2026-11-17 12:14:23,015] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-11-17 12:14:30,540] INFO in __init__: Reloader parent process started. Skipping DB/ML/Agent subsystem initialization.
+[2026-11-17 12:14:30,541] INFO in __init__: Suraksha-AI Flask application started in DEBUG mode.
+[2026-11-17 12:14:31,782] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-11-17 12:14:33,924] INFO in __init__: Executing database schema upgrades via Flask-Migrate...
+[2026-12-01 13:41:06,696] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-12-01 13:41:23,442] WARNING in lstm_fallback: MLPClassifier not available (DLL/Policy restriction): maximum recursion depth exceeded
+[2026-12-01 13:45:42,148] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-12-01 13:49:55,075] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-12-01 13:50:05,372] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-12-01 13:50:19,280] INFO in __init__: Reloader parent process started. Skipping DB/ML/Agent subsystem initialization.
+[2026-12-01 13:50:19,281] INFO in __init__: Suraksha-AI Flask application started in DEBUG mode.
+[2026-12-01 13:50:37,307] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-12-01 13:50:56,980] INFO in __init__: Reloader parent process started. Skipping DB/ML/Agent subsystem initialization.
+[2026-12-01 13:50:56,981] INFO in __init__: Suraksha-AI Flask application started in DEBUG mode.
+[2026-12-01 13:51:32,158] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-12-01 13:51:38,521] INFO in __init__: Executing database schema upgrades via Flask-Migrate...
+[2026-12-01 13:52:26,963] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-12-01 13:53:33,850] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-12-01 13:53:39,062] INFO in __init__: Reloader parent process started. Skipping DB/ML/Agent subsystem initialization.
+[2026-12-01 13:53:39,063] INFO in __init__: Suraksha-AI Flask application started in DEBUG mode.
+[2026-12-01 13:53:40,753] INFO in __init__: Application logging pipeline initialized successfully.
+[2026-12-01 13:53:43,514] INFO in __init__: Executing database schema upgrades via Flask-Migrate...
