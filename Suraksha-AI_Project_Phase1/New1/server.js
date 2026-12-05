@@ -327,151 +327,125 @@ function sanitizeForInspection(value) {
 // 5. SURAKSHA AI INSPECTION CLIENT
 // ============================================================
 
-function inspectRequestWithSuraksha(req) {
-  return new Promise((resolve, reject) => {
-    let inspectionUrl;
+async function inspectRequestWithSuraksha(req) {
+  let inspectionUrl;
 
-    try {
-      inspectionUrl = new URL(
-        '/api/target/telemetry',
-        SURAKSHA_URL
-      );
-    } catch {
-      return reject(new Error('Invalid SURAKSHA_URL'));
+  try {
+    inspectionUrl = new URL('/api/target/telemetry', SURAKSHA_URL);
+  } catch {
+    throw new Error('Invalid SURAKSHA_URL');
+  }
+
+  if (inspectionUrl.protocol !== 'http:' && inspectionUrl.protocol !== 'https:') {
+    throw new Error('SURAKSHA_URL must use HTTP or HTTPS');
+  }
+
+  const safeHeaders = {};
+
+  for (const [name, value] of Object.entries(req.headers)) {
+    const lowerName = name.toLowerCase();
+
+    if (
+      [
+        'authorization',
+        'cookie',
+        'set-cookie',
+        'proxy-authorization',
+        'x-api-key',
+        'origin',
+        'referer',
+        'host',
+        'connection',
+        'sec-ch-ua',
+        'sec-ch-ua-mobile',
+        'sec-ch-ua-platform',
+        'sec-fetch-dest',
+        'sec-fetch-mode',
+        'sec-fetch-site',
+        'accept-encoding',
+        'accept-language',
+        'content-length',
+        'content-type'
+      ].includes(lowerName)
+    ) {
+      continue;
     }
 
-    if (inspectionUrl.protocol !== 'http:' && inspectionUrl.protocol !== 'https:') {
-      return reject(
-        new Error('SURAKSHA_URL must use HTTP or HTTPS')
-      );
-    }
+    safeHeaders[name] = value;
+  }
 
-    const safeHeaders = {};
+  const postData = JSON.stringify({
+    source_app: 'New1 Target App',
+    url: req.originalUrl.split('?')[0],
+    method: req.method,
+    payload: {
+      body: sanitizeForInspection(req.body || {}),
+      query: sanitizeForInspection(req.query || {})
+    },
+    headers: safeHeaders,
+    client_ip: req.ip || req.socket?.remoteAddress || '127.0.0.1',
+    user_agent: req.headers['user-agent'] || ''
+  });
 
-    for (const [name, value] of Object.entries(req.headers)) {
-      const lowerName = name.toLowerCase();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SURAKSHA_TIMEOUT_MS);
 
-      if (
-        [
-          'authorization',
-          'cookie',
-          'set-cookie',
-          'proxy-authorization',
-          'x-api-key',
-          'origin',
-          'referer',
-          'host',
-          'connection',
-          'sec-ch-ua',
-          'sec-ch-ua-mobile',
-          'sec-ch-ua-platform',
-          'sec-fetch-dest',
-          'sec-fetch-mode',
-          'sec-fetch-site',
-          'accept-encoding',
-          'accept-language',
-          'content-length',
-          'content-type'
-        ].includes(lowerName)
-      ) {
-        continue;
-      }
-
-      safeHeaders[name] = value;
-    }
-
-    const postData = JSON.stringify({
-      source_app: 'New1 Target App',
-      url: req.originalUrl.split('?')[0],
-      method: req.method,
-      payload: {
-        body: sanitizeForInspection(req.body || {}),
-        query: sanitizeForInspection(req.query || {})
-      },
-      headers: safeHeaders,
-      client_ip: req.ip || req.socket?.remoteAddress || '127.0.0.1',
-      user_agent: req.headers['user-agent'] || ''
-    });
-
-    const isHttps = inspectionUrl.protocol === 'https:';
-    const options = {
-      hostname: inspectionUrl.hostname,
-      port: inspectionUrl.port || (isHttps ? 443 : 80),
-      path: inspectionUrl.pathname,
+  let inspectionRes;
+  let responseBody;
+  try {
+    inspectionRes = await fetch(inspectionUrl.toString(), {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(postData)
+        'Content-Type': 'application/json'
       },
-      timeout: SURAKSHA_TIMEOUT_MS
+      body: postData,
+      signal: controller.signal
+    });
+    responseBody = await inspectionRes.text();
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error(`Suraksha inspection timed out after ${SURAKSHA_TIMEOUT_MS}ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  let result;
+  try {
+    result = JSON.parse(responseBody);
+  } catch {
+    throw new Error(`Invalid JSON response from Suraksha AI (HTTP ${inspectionRes.status})`);
+  }
+
+  const decision = result?.data;
+
+  if (
+    inspectionRes.status === 403 ||
+    decision?.blocked === true ||
+    decision?.verdict === 'BLOCKED'
+  ) {
+    return {
+      blocked: true,
+      reason:
+        decision?.reason ||
+        result?.message ||
+        'Threat blocked by Suraksha AI'
     };
+  }
 
-    const transport = isHttps ? https : http;
-    const inspectionReq = transport.request(options, inspectionRes => {
-      let responseBody = '';
+  if (
+    inspectionRes.status < 200 ||
+    inspectionRes.status >= 300 ||
+    typeof decision?.blocked !== 'boolean'
+  ) {
+    throw new Error(`Unexpected Suraksha response: ${inspectionRes.status}`);
+  }
 
-      inspectionRes.setEncoding('utf8');
-
-      inspectionRes.on('data', chunk => {
-        responseBody += chunk;
-      });
-
-      inspectionRes.on('end', () => {
-        let result;
-
-        try {
-          result = JSON.parse(responseBody);
-        } catch {
-          return reject(
-            new Error('Invalid JSON response from Suraksha AI')
-          );
-        }
-
-        const decision = result?.data;
-
-        if (
-          inspectionRes.statusCode === 403 ||
-          decision?.blocked === true ||
-          decision?.verdict === 'BLOCKED'
-        ) {
-          return resolve({
-            blocked: true,
-            reason:
-              decision?.reason ||
-              result?.message ||
-              'Threat blocked by Suraksha AI'
-          });
-        }
-
-        if (
-          inspectionRes.statusCode < 200 ||
-          inspectionRes.statusCode >= 300 ||
-          typeof decision?.blocked !== 'boolean'
-        ) {
-          return reject(
-            new Error(
-              `Unexpected Suraksha response: ${inspectionRes.statusCode}`
-            )
-          );
-        }
-
-        resolve({
-          blocked: false,
-          riskScore: decision.risk_score ?? 0
-        });
-      });
-    });
-
-    inspectionReq.setTimeout(SURAKSHA_TIMEOUT_MS, () => {
-      inspectionReq.destroy(
-        new Error('Suraksha inspection timed out')
-      );
-    });
-
-    inspectionReq.on('error', reject);
-    inspectionReq.write(postData);
-    inspectionReq.end();
-  });
+  return {
+    blocked: false,
+    riskScore: decision.risk_score ?? 0
+  };
 }
 
 // ============================================================
@@ -538,7 +512,8 @@ app.use('/api', async (req, res, next) => {
     return res.status(503).json({
       error: 'Security Inspection Unavailable',
       message:
-        'The request was not processed because security inspection failed.'
+        'The request was not processed because security inspection failed.',
+      detail: err.message
     });
   }
 });
