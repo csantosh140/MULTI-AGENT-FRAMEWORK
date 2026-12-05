@@ -1,55 +1,61 @@
+
 import os
 import logging
+
 from flask import Flask
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from werkzeug.exceptions import HTTPException
+from werkzeug.security import generate_password_hash
 
 from app.config.settings import Config
 from app.utils.helpers import json_response
 from app.middleware.logger import setup_logger_middleware
 from app.extensions import db, migrate
 
-# Import all models to ensure they register correctly with SQLAlchemy
-from app.models import User, AttackLog, LiveRequest, ThreatAnalytics, Report, Payload, Settings
+
+# --------------------------------------------------
+# LOGGING CONFIGURATION
+# --------------------------------------------------
 
 def configure_logging(app):
-    """Configures global python logging to output to both console and logs/app.log."""
-    log_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'logs')
-    os.makedirs(log_dir, exist_ok=True)
-    log_file = os.path.join(log_dir, 'app.log')
+    """Configure application logging for Render production."""
 
-    # Map text levels to logging constants
-    level = getattr(logging, app.config.get('LOG_LEVEL', 'INFO'), logging.INFO)
+    level_name = app.config.get("LOG_LEVEL", "INFO")
+    level = getattr(logging, str(level_name).upper(), logging.INFO)
 
-    # Base configuration
     formatter = logging.Formatter(
-        '[%(asctime)s] %(levelname)s in %(module)s: %(message)s'
+        "[%(asctime)s] %(levelname)s in %(module)s: %(message)s"
     )
 
-    # File Handler
-    file_handler = logging.FileHandler(log_file)
-    file_handler.setFormatter(formatter)
-    file_handler.setLevel(level)
+    app_logger = logging.getLogger("app")
+    app_logger.setLevel(level)
+    app_logger.propagate = False
 
-    # Console Handler
+    # Prevent duplicate handlers when the factory is called again.
+    for handler in app_logger.handlers[:]:
+        app_logger.removeHandler(handler)
+        handler.close()
+
     console_handler = logging.StreamHandler()
     console_handler.setFormatter(formatter)
     console_handler.setLevel(level)
 
-    # Attach logger handlers
-    app_logger = logging.getLogger('app')
-    app_logger.setLevel(level)
-    app_logger.addHandler(file_handler)
     app_logger.addHandler(console_handler)
 
-    # Prevent logs from propagating to default root logger
-    app_logger.propagate = False
-    
+    app.logger.handlers = app_logger.handlers
+    app.logger.setLevel(level)
+
     app_logger.info("Application logging pipeline initialized successfully.")
 
+
+# --------------------------------------------------
+# BLUEPRINT REGISTRATION
+# --------------------------------------------------
+
 def register_blueprints(app):
-    """Registers all API route Blueprints with `/api` prefixes."""
+    """Register all API route blueprints."""
+
     from app.routes.health import health_bp
     from app.routes.auth import auth_bp
     from app.routes.dashboard import dashboard_bp
@@ -66,48 +72,76 @@ def register_blueprints(app):
     from app.routes.target import target_bp
     from app.routes.multi_threat import multi_threat_bp
 
-    app.register_blueprint(health_bp, url_prefix='/api')
-    app.register_blueprint(auth_bp, url_prefix='/api')
-    app.register_blueprint(dashboard_bp, url_prefix='/api')
-    app.register_blueprint(logs_bp, url_prefix='/api')
-    app.register_blueprint(monitor_bp, url_prefix='/api')
-    app.register_blueprint(reports_bp, url_prefix='/api')
-    app.register_blueprint(settings_bp, url_prefix='/api')
-    app.register_blueprint(payload_bp, url_prefix='/api')
-    app.register_blueprint(detection_bp, url_prefix='/api')
-    app.register_blueprint(analytics_bp, url_prefix='/api')
-    app.register_blueprint(ml_bp, url_prefix='/api')
-    app.register_blueprint(detection_hybrid_bp, url_prefix='/api')
-    app.register_blueprint(agents_bp, url_prefix='/api')
-    app.register_blueprint(target_bp, url_prefix='/api')
-    app.register_blueprint(multi_threat_bp, url_prefix='/api')
+    blueprints = [
+        health_bp,
+        auth_bp,
+        dashboard_bp,
+        logs_bp,
+        monitor_bp,
+        reports_bp,
+        settings_bp,
+        payload_bp,
+        detection_bp,
+        analytics_bp,
+        ml_bp,
+        detection_hybrid_bp,
+        agents_bp,
+        target_bp,
+        multi_threat_bp,
+    ]
+
+    for blueprint in blueprints:
+        app.register_blueprint(blueprint, url_prefix="/api")
+
+    logging.getLogger("app").info(
+        "All API blueprints registered successfully."
+    )
+
+
+# --------------------------------------------------
+# ERROR HANDLERS
+# --------------------------------------------------
 
 def setup_error_handlers(app):
-    """Registers standardized JSON error handlers for all HTTP and code exceptions."""
-    
+    """Register standardized JSON error handlers."""
+
     @app.errorhandler(Exception)
-    def handle_exception(e):
-        app_logger = logging.getLogger('app')
-        
-        # If it's a standard HTTP error, return its code and description
-        if isinstance(e, HTTPException):
-            app_logger.warning(f"HTTP Exception intercepted: {e.code} - {e.description}")
+    def handle_exception(error):
+
+        app_logger = logging.getLogger("app")
+
+        if isinstance(error, HTTPException):
+            app_logger.warning(
+                "HTTP Exception: %s - %s",
+                error.code,
+                error.description
+            )
+
             return json_response(
                 success=False,
-                message=e.description,
-                status_code=e.code
+                message=error.description,
+                status_code=error.code
             )
-            
-        # For non-HTTP exceptions, log the stack trace and return 500
-        app_logger.exception(f"Unhandled system error intercepted: {str(e)}")
+
+        app_logger.exception(
+            "Unhandled application exception: %s",
+            str(error)
+        )
+
         return json_response(
             success=False,
             message="An unexpected server error occurred.",
             status_code=500
         )
 
+
+# --------------------------------------------------
+# JWT CONFIGURATION
+# --------------------------------------------------
+
 def setup_jwt(app):
-    """Configures JWTManager with customized standardized response formats."""
+    """Configure JWT authentication callbacks."""
+
     jwt = JWTManager(app)
 
     @jwt.expired_token_loader
@@ -122,7 +156,7 @@ def setup_jwt(app):
     def invalid_token_callback(error_string):
         return json_response(
             success=False,
-            message=f"Invalid authorization signature: {error_string}",
+            message="Invalid authorization token.",
             status_code=401
         )
 
@@ -130,110 +164,293 @@ def setup_jwt(app):
     def missing_token_callback(error_string):
         return json_response(
             success=False,
-            message=f"Authorization access token headers missing: {error_string}",
+            message="Authorization access token is missing.",
             status_code=401
         )
 
+    return jwt
+
+
+# --------------------------------------------------
+# DATABASE INITIALIZATION
+# --------------------------------------------------
+
 def init_db(app):
-    """Auto-creates and upgrades the database and runs core seeding operations."""
-    app_logger = logging.getLogger('app')
-    
-    # Resolve absolute path for migrations directory
-    migrations_dir = os.path.abspath(os.path.join(app.root_path, '../migrations'))
-    
+    """Initialize database schema and default settings."""
+
+    app_logger = logging.getLogger("app")
+
+    migrations_dir = os.path.abspath(
+        os.path.join(app.root_path, "..", "migrations")
+    )
+
     with app.app_context():
+
         try:
-            # If migrations directory exists, run db upgrade using Flask-Migrate
-            if os.path.exists(migrations_dir):
+            if os.path.isdir(migrations_dir):
                 from flask_migrate import upgrade
-                app_logger.info("Executing database schema upgrades via Flask-Migrate...")
+
+                app_logger.info(
+                    "Applying database migrations..."
+                )
+
                 upgrade(directory=migrations_dir)
+
             else:
-                # Direct SQL creation fallback
-                app_logger.info("Migrations directory not found. Creating database tables directly...")
+                app_logger.warning(
+                    "Migrations directory not found. "
+                    "Creating database tables directly."
+                )
+
                 db.create_all()
-                
-            # Seed default system configurations and initial superuser if not present
-            from app.models.settings import Settings
-            from app.models.user import User
-            from werkzeug.security import generate_password_hash
-            
-            # Ensure Settings record exists
+
+            # Import models after initializing SQLAlchemy.
+            from app.models import User, Settings
+
+            # Initialize default application settings.
             if not Settings.query.first():
                 settings = Settings()
                 db.session.add(settings)
-                app_logger.info("Default settings initialized in database.")
-                
-            # Ensure admin profile exists
-            if not User.query.filter_by(email="admin@suraksha.ai").first():
-                admin = User(
-                    name="Admin Director",
-                    email="admin@suraksha.ai",
-                    password_hash=generate_password_hash("password123"),
-                    role="Level-5 (Superuser)"
+
+                app_logger.info(
+                    "Default application settings created."
                 )
-                db.session.add(admin)
-                app_logger.info("Default admin profile seeded into database.")
-                
+
+            # Create administrator only when credentials
+            # have been explicitly configured in Render.
+            admin_email = os.environ.get("ADMIN_EMAIL")
+            admin_password = os.environ.get("ADMIN_PASSWORD")
+            admin_name = os.environ.get(
+                "ADMIN_NAME", "Admin Director"
+            )
+
+            if admin_email and admin_password:
+
+                existing_admin = User.query.filter_by(
+                    email=admin_email
+                ).first()
+
+                if not existing_admin:
+                    admin = User(
+                        name=admin_name,
+                        email=admin_email,
+                        password_hash=generate_password_hash(
+                            admin_password
+                        ),
+                        role="Level-5 (Superuser)"
+                    )
+
+                    db.session.add(admin)
+
+                    app_logger.info(
+                        "Administrator account created."
+                    )
+
             db.session.commit()
-            app_logger.info("Database bootstrap completed successfully.")
-            
-        except Exception as e:
+
+            app_logger.info(
+                "Database initialization completed successfully."
+            )
+
+        except Exception:
             db.session.rollback()
-            app_logger.error(f"Database initialization failed: {str(e)}")
 
-def create_app(config_class=Config):
-    """Flask application factory configuration."""
-    app = Flask(__name__)
-    app.config.from_object(config_class)
+            app_logger.exception(
+                "Database initialization failed."
+            )
 
-    # Initialize CORS
-    CORS(app, resources={r"/api/*": {"origins": "*"}})
+            # Stop startup instead of serving a broken application.
+            raise
 
-    # Setup database and migrations
-    db.init_app(app)
-    migrate.init_app(app, db, directory=os.path.abspath(os.path.join(app.root_path, '../migrations')))
 
-    # Setup core subsystems
-    configure_logging(app)
-    setup_jwt(app)
-    setup_error_handlers(app)
-    setup_logger_middleware(app)
-    register_blueprints(app)
-    
-    # Avoid initializing subsystems twice in Flask debug mode (due to reloader)
-    is_main_process = not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true'
-    
-    if is_main_process:
-        # Initialize DB (Auto-creation / Upgrade)
-        init_db(app)
+# --------------------------------------------------
+# MACHINE LEARNING INITIALIZATION
+# --------------------------------------------------
 
-        # Initialize ML Prediction Engine models
+def init_ml_models(app):
+    """Initialize and retain ML prediction engine instances."""
+
+    app_logger = logging.getLogger("app")
+
+    with app.app_context():
+
         try:
             from app.ml.prediction.predict import MLPredictionEngine
             from ai.predictors.ensemble import SQLiEnsemblePredictor
-            with app.app_context():
-                MLPredictionEngine()
-                SQLiEnsemblePredictor()
-        except Exception as e:
-            app_logger = logging.getLogger('app')
-            app_logger.warning(f"ML Hybrid Prediction Engine model preload failed on startup: {str(e)}")
 
-        # Initialize Multi-Agent AI Subsystems
-        try:
-            from agents.orchestrator.orchestrator import OrchestratorAgent
-            orchestrator = OrchestratorAgent()
-            orchestrator.initialize(app)
-            app_logger = logging.getLogger('app')
-            app_logger.info("Multi-Agent AI subsystems and Orchestrator started.")
-        except Exception as e:
-            app_logger = logging.getLogger('app')
-            app_logger.exception(f"Failed to start Orchestrator Agent thread: {str(e)}")
-    else:
-        app_logger = logging.getLogger('app')
-        app_logger.info("Reloader parent process started. Skipping DB/ML/Agent subsystem initialization.")
+            app_logger.info(
+                "Loading ML Prediction Engine..."
+            )
 
-    app_logger = logging.getLogger('app')
-    app_logger.info(f"Suraksha-AI Flask application started in {'DEBUG' if app.debug else 'PRODUCTION'} mode.")
+            prediction_engine = MLPredictionEngine()
+
+            app_logger.info(
+                "Loading SQLi Ensemble Predictor..."
+            )
+
+            sqli_predictor = SQLiEnsemblePredictor()
+
+            # Retain instances for application use.
+            app.extensions["ml_prediction_engine"] = (
+                prediction_engine
+            )
+
+            app.extensions["sqli_ensemble_predictor"] = (
+                sqli_predictor
+            )
+
+            app_logger.info(
+                "All ML models initialized successfully."
+            )
+
+        except Exception:
+            app_logger.exception(
+                "ML model initialization failed."
+            )
+
+            raise
+
+
+# --------------------------------------------------
+# MULTI-AGENT INITIALIZATION
+# --------------------------------------------------
+
+def init_agents(app):
+    """Initialize the multi-agent orchestrator."""
+
+    app_logger = logging.getLogger("app")
+
+    try:
+        from agents.orchestrator.orchestrator import (
+            OrchestratorAgent
+        )
+
+        app_logger.info(
+            "Initializing Multi-Agent Orchestrator..."
+        )
+
+        orchestrator = OrchestratorAgent()
+
+        orchestrator.initialize(app)
+
+        # Retain orchestrator reference.
+        app.extensions["orchestrator"] = orchestrator
+
+        app_logger.info(
+            "Multi-Agent Orchestrator initialized successfully."
+        )
+
+    except Exception:
+        app_logger.exception(
+            "Multi-Agent Orchestrator initialization failed."
+        )
+
+        raise
+
+
+# --------------------------------------------------
+# FLASK APPLICATION FACTORY
+# --------------------------------------------------
+
+def create_app(config_class=Config):
+    """Create and configure the Suraksha-AI Flask application."""
+
+    app = Flask(__name__)
+
+    # Load application configuration.
+    app.config.from_object(config_class)
+
+    # Never run Flask debug mode in production.
+    app.config["DEBUG"] = False
+    app.config["TESTING"] = False
+
+    # --------------------------------------------------
+    # ROOT / HEALTH ENDPOINT
+    # --------------------------------------------------
+
+    @app.route("/", methods=["GET", "HEAD"])
+    def home():
+        return {
+            "status": "success",
+            "message": (
+                "Suraksha-AI Multi-Agent Framework is running!"
+            ),
+            "version": "1.0"
+        }, 200
+
+    # --------------------------------------------------
+    # EXTENSION INITIALIZATION
+    # --------------------------------------------------
+
+    CORS(
+        app,
+        resources={
+            r"/api/*": {
+                "origins": "*"
+            }
+        }
+    )
+
+    db.init_app(app)
+
+    migrations_dir = os.path.abspath(
+        os.path.join(app.root_path, "..", "migrations")
+    )
+
+    migrate.init_app(
+        app,
+        db,
+        directory=migrations_dir
+    )
+
+    # --------------------------------------------------
+    # CORE CONFIGURATION
+    # --------------------------------------------------
+
+    configure_logging(app)
+
+    setup_jwt(app)
+
+    setup_error_handlers(app)
+
+    setup_logger_middleware(app)
+
+    # Import all models so SQLAlchemy registers them.
+    from app.models import (
+        User,
+        AttackLog,
+        LiveRequest,
+        ThreatAnalytics,
+        Report,
+        Payload,
+        Settings
+    )
+
+    # Register API blueprints.
+    register_blueprints(app)
+
+    app_logger = logging.getLogger("app")
+
+    # --------------------------------------------------
+    # PRODUCTION SUBSYSTEM INITIALIZATION
+    # --------------------------------------------------
+
+    app_logger.info(
+        "Starting Suraksha-AI production initialization..."
+    )
+
+    # Database initialization.
+    init_db(app)
+
+    # Machine learning initialization.
+    init_ml_models(app)
+
+    # Multi-agent framework initialization.
+    init_agents(app)
+
+    app_logger.info(
+        "Suraksha-AI Flask application started successfully "
+        "in PRODUCTION mode."
+    )
 
     return app
